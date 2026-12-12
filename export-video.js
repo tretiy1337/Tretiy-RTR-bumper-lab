@@ -342,8 +342,15 @@ async function encodeWithMediaRecorder(canvas, renderFrames, soundtrackBytes, fo
       await waitForFrame(signal, frameDeadline - performance.now());
     });
     signal.throwIfAborted();
+    const elapsed = performance.now() - recordingStartedAt;
     recorder.stop();
     await stopped;
+    // MediaRecorder timestamps frames in real time. If DOM rasterization
+    // cannot keep up with the requested frame rate, discard this take and
+    // use the timestamp-based encoder so the exported bumper stays 5 seconds.
+    if (elapsed > duration * 1000 * 1.1) {
+      throw new Error('MediaRecorder could not maintain the target frame rate');
+    }
 
     const blob = new Blob(chunks, {type: recorder.mimeType || mimeType});
     if (!blob.size) throw new ExportError(format === 'webm' ? 'exportWebmCodec' : 'exportCodec');
