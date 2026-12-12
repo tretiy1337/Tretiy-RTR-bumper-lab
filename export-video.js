@@ -271,6 +271,86 @@ async function encodeWebm(canvas, renderFrames, soundtrack, signal, onRetry) {
   throw new ExportError('exportWebmCodec');
 }
 
+function waitForFrame(signal) {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(resolve, 1000 / fps);
+    signal.addEventListener('abort', () => {
+      clearTimeout(timeout);
+      reject(signal.reason);
+    }, {once: true});
+  });
+}
+
+function mediaRecorderType(format) {
+  if (!globalThis.MediaRecorder?.isTypeSupported) return null;
+  const candidates = format === 'webm'
+    ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    : ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1.4D002A,mp4a.40.2', 'video/mp4'];
+  return candidates.find(type => MediaRecorder.isTypeSupported(type)) || null;
+}
+
+async function encodeWithMediaRecorder(canvas, renderFrames, soundtrackBytes, format, signal) {
+  const mimeType = mediaRecorderType(format);
+  const AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext;
+  if (!mimeType || !AudioContextClass || !canvas.captureStream) return null;
+
+  let audioContext;
+  let recorder;
+  let stream;
+  let source;
+  const chunks = [];
+  try {
+    audioContext = new AudioContextClass();
+    await audioContext.resume();
+    signal.throwIfAborted();
+
+    const audioBuffer = await audioContext.decodeAudioData(soundtrackBytes.slice(0));
+    const audioDestination = audioContext.createMediaStreamDestination();
+    source = audioContext.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(audioDestination);
+
+    const canvasStream = canvas.captureStream(fps);
+    stream = new MediaStream([
+      ...canvasStream.getVideoTracks(),
+      ...audioDestination.stream.getAudioTracks(),
+    ]);
+    recorder = new MediaRecorder(stream, {
+      mimeType,
+      videoBitsPerSecond: bitrate,
+      audioBitsPerSecond: 192_000,
+    });
+    recorder.addEventListener('dataavailable', event => {
+      if (event.data?.size) chunks.push(event.data);
+    });
+    const stopped = new Promise((resolve, reject) => {
+      recorder.addEventListener('stop', resolve, {once: true});
+      recorder.addEventListener('error', event => reject(event.error || new Error('MediaRecorder failed')), {once: true});
+    });
+
+    recorder.start(250);
+    source.start();
+    await renderFrames(async () => {
+      signal.throwIfAborted();
+      await waitForFrame(signal);
+    });
+    signal.throwIfAborted();
+    recorder.stop();
+    await stopped;
+
+    const blob = new Blob(chunks, {type: recorder.mimeType || mimeType});
+    if (!blob.size) throw new ExportError(format === 'webm' ? 'exportWebmCodec' : 'exportCodec');
+    return blob;
+  } finally {
+    if (recorder && recorder.state !== 'inactive') {
+      try { recorder.stop(); } catch {}
+    }
+    source?.stop();
+    stream?.getTracks().forEach(track => track.stop());
+    audioContext?.close().catch(() => {});
+  }
+}
+
 export async function exportVideo(settings, {format, signal, onProgress, onFallback, onRetry}) {
   signal.throwIfAborted();
 
@@ -320,6 +400,16 @@ export async function exportVideo(settings, {format, signal, onProgress, onFallb
         if (frame % 4 === 0) await new Promise(resolve => setTimeout(resolve, 0));
       }
     };
+
+    try {
+      const recorded = await encodeWithMediaRecorder(canvas, renderFrames, audio, format, signal);
+      if (recorded) return recorded;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error.interfaceMessage) throw error;
+      console.warn('MediaRecorder export failed; switching to frame encoder', error);
+      onRetry?.();
+    }
 
     if (webm) return await encodeWebm(canvas, renderFrames, soundtrack, signal, onRetry);
 
