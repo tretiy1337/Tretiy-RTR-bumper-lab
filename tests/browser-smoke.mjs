@@ -6,6 +6,20 @@ const browser = await chromium.launch({headless:true,args:['--no-sandbox','--dis
 const page = await browser.newPage({acceptDownloads:true,viewport:{width:1440,height:1000}});
 const pageErrors = [];
 const consoleErrors = [];
+await page.addInitScript(() => {
+  const NativeRecorder = window.MediaRecorder;
+  window.__mediaRecorderCreated = 0;
+  if (NativeRecorder) {
+    function TrackedMediaRecorder(...args) {
+      window.__mediaRecorderCreated++;
+      return new NativeRecorder(...args);
+    }
+    TrackedMediaRecorder.prototype = NativeRecorder.prototype;
+    Object.setPrototypeOf(TrackedMediaRecorder, NativeRecorder);
+    TrackedMediaRecorder.isTypeSupported = NativeRecorder.isTypeSupported.bind(NativeRecorder);
+    window.MediaRecorder = TrackedMediaRecorder;
+  }
+});
 page.on('pageerror', error => pageErrors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
 
@@ -104,12 +118,42 @@ try {
   const downloadedPath = await download.path();
   const stat = await fs.stat(downloadedPath);
   if (stat.size < 50000) throw new Error('Downloaded MP4 is empty or incomplete');
+  const mp4Encoder = await page.evaluate(() => window.__lastExportEncoder);
+  if (pageErrors.length || consoleErrors.length) throw new Error(`Browser errors: ${[...pageErrors,...consoleErrors].join(' | ')}`);
+
+  const oldUrl = await page.locator('#downloadVideo').getAttribute('href');
+  await page.locator('#exportFormat').selectOption('webm');
+  await page.locator('#exportVideo').click();
+  await page.waitForFunction(previous => {
+    const link = document.querySelector('#downloadVideo');
+    return link && !link.hidden && link.href.startsWith('blob:') && link.getAttribute('href') !== previous;
+  },oldUrl,{timeout:240000});
+
+  const webmInfo = await page.evaluate(async () => {
+    const blob = await fetch(document.querySelector('#downloadVideo').href).then(response => response.blob());
+    const video = document.createElement('video');
+    video.muted = true;
+    video.src = URL.createObjectURL(blob);
+    await new Promise((resolve,reject) => {
+      video.onloadedmetadata = resolve;
+      video.onerror = () => reject(new Error('Exported WebM could not be decoded'));
+      setTimeout(() => reject(new Error('Timed out loading exported WebM')),30000);
+    });
+    return {type:blob.type,size:blob.size,duration:video.duration,width:video.videoWidth,height:video.videoHeight};
+  });
+  const webmEncoder = await page.evaluate(() => window.__lastExportEncoder);
+  if (webmEncoder !== 'MediaRecorder') throw new Error(`WebM did not use MediaRecorder (used ${webmEncoder})`);
+  if (!webmInfo.type.includes('webm') || webmInfo.size < 50000) throw new Error('MediaRecorder WebM output is invalid');
+  if (webmInfo.width !== 1920 || webmInfo.height !== 1080) throw new Error(`Unexpected WebM dimensions: ${webmInfo.width}x${webmInfo.height}`);
+  if (webmInfo.duration < 4.8 || webmInfo.duration > 5.4) throw new Error(`Unexpected WebM duration: ${webmInfo.duration}`);
   if (pageErrors.length || consoleErrors.length) throw new Error(`Browser errors: ${[...pageErrors,...consoleErrors].join(' | ')}`);
 
   console.log(JSON.stringify({
-    result:'PASS',page:'loaded',font:'loaded',customTitleInVideo:true,
-    video:{type:videoInfo.type,size:videoInfo.size,duration:videoInfo.duration,dimensions:`${videoInfo.width}x${videoInfo.height}`,brightTitlePixels:videoInfo.brightPixels},
-    download:{filename:download.suggestedFilename(),size:stat.size},
+    result:'PASS',page:'loaded',font:'loaded',customTitleInMp4:true,
+    mp4:{encoder:mp4Encoder,type:videoInfo.type,size:videoInfo.size,duration:videoInfo.duration,dimensions:`${videoInfo.width}x${videoInfo.height}`,brightTitlePixels:videoInfo.brightPixels},
+    mp4Download:{filename:download.suggestedFilename(),size:stat.size},
+    webm:{encoder:webmEncoder,type:webmInfo.type,size:webmInfo.size,duration:webmInfo.duration,dimensions:`${webmInfo.width}x${webmInfo.height}`},
+    mediaRecorderInstances:await page.evaluate(() => window.__mediaRecorderCreated),
   },null,2));
 } finally {
   await browser.close();
