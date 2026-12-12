@@ -294,7 +294,7 @@ function mediaRecorderType(format) {
   return candidates.find(type => MediaRecorder.isTypeSupported(type)) || null;
 }
 
-async function encodeWithMediaRecorder(canvas, renderFrames, soundtrackBytes, format, signal) {
+async function encodeWithMediaRecorder(canvas, renderFrames, soundtrackBytes, format, signal, onRecording) {
   globalThis.__mediaRecorderStatus = 'unsupported';
   const mimeType = mediaRecorderType(format);
   const AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext;
@@ -350,6 +350,7 @@ async function encodeWithMediaRecorder(canvas, renderFrames, soundtrackBytes, fo
       recorder.addEventListener('error', event => reject(event.error || new Error('MediaRecorder failed')), {once: true});
     });
 
+    onRecording?.();
     recorder.start(250);
     source.start();
     const recordingStartedAt = performance.now();
@@ -384,7 +385,7 @@ async function encodeWithMediaRecorder(canvas, renderFrames, soundtrackBytes, fo
   }
 }
 
-export async function exportVideo(settings, {format, signal, onProgress, onFallback, onRetry}) {
+export async function exportVideo(settings, {format, signal, onProgress, onFallback, onRetry, onRecording}) {
   signal.throwIfAborted();
 
   const iframe = document.createElement('iframe');
@@ -435,7 +436,7 @@ export async function exportVideo(settings, {format, signal, onProgress, onFallb
     };
 
     try {
-      const recorded = await encodeWithMediaRecorder(canvas, renderFrames, audio, format, signal);
+      const recorded = await encodeWithMediaRecorder(canvas, renderFrames, audio, format, signal, onRecording);
       if (recorded) return recorded;
     } catch (error) {
       signal.throwIfAborted();
