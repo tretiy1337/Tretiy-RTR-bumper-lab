@@ -1,0 +1,15 @@
+THIRD-PARTY NOTICES
+
+Original project: VGTRK Bumper by zhegal
+https://github.com/zhegal/vgtrk-bumper
+The animation engine, source artwork, motion data, and original editor logic are derived from that project.
+
+Mediabunny 1.64.0 — Mozilla Public License 2.0 (MPL-2.0)
+https://github.com/Vanilagy/mediabunny
+Loaded from: https://cdn.jsdelivr.net/npm/mediabunny@1.64.0/dist/bundles/mediabunny.min.mjs
+
+h264-mp4-encoder 1.0.12 — MIT License
+https://github.com/TrevorSundberg/h264-mp4-encoder
+Loaded from: https://cdn.jsdelivr.net/npm/h264-mp4-encoder@1.0.12/embuild/dist/h264-mp4-encoder.web.js
+
+The original project contains third-party logo artwork and the Russia Bold font. Refer to the original source repository and its asset sources for the corresponding notices.
