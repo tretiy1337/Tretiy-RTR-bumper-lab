@@ -271,7 +271,8 @@ async function encodeWebm(canvas, renderFrames, soundtrack, signal, onRetry) {
   throw new ExportError('exportWebmCodec');
 }
 
-function waitForFrame(signal) {
+function waitForFrame(signal, delay) {
+  if (delay <= 0) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const onAbort = () => {
       clearTimeout(timeout);
@@ -280,7 +281,7 @@ function waitForFrame(signal) {
     const timeout = setTimeout(() => {
       signal.removeEventListener('abort', onAbort);
       resolve();
-    }, 1000 / fps);
+    }, delay);
     signal.addEventListener('abort', onAbort, {once: true});
   });
 }
@@ -334,9 +335,11 @@ async function encodeWithMediaRecorder(canvas, renderFrames, soundtrackBytes, fo
 
     recorder.start(250);
     source.start();
-    await renderFrames(async () => {
+    const recordingStartedAt = performance.now();
+    await renderFrames(async frame => {
       signal.throwIfAborted();
-      await waitForFrame(signal);
+      const frameDeadline = recordingStartedAt + ((frame + 1) * 1000 / fps);
+      await waitForFrame(signal, frameDeadline - performance.now());
     });
     signal.throwIfAborted();
     recorder.stop();
