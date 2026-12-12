@@ -299,6 +299,21 @@ async function encodeWithMediaRecorder(canvas, renderFrames, soundtrackBytes, fo
   const AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext;
   if (!mimeType || !AudioContextClass || !canvas.captureStream) return null;
 
+  // Probe a few frames before opening a real-time recording. DOM-to-canvas
+  // rasterization can be slower than the target frame interval on mobile;
+  // skip MediaRecorder early in that case instead of making users wait for
+  // a long, unusable take before falling back to timestamp-based encoding.
+  const probeFrames = Math.min(6, frameCount);
+  const probeStartedAt = performance.now();
+  await renderFrames(async () => {}, probeFrames, false);
+  signal.throwIfAborted();
+  const averageFrameTime = (performance.now() - probeStartedAt) / probeFrames;
+  if (averageFrameTime > (1000 / fps) * 0.9) {
+    globalThis.__lastExportEncoder = 'WebCodecs';
+    globalThis.__mediaRecorderStatus = 'skipped-slow-render';
+    return null;
+  }
+
   let audioContext;
   let recorder;
   let stream;
@@ -355,6 +370,7 @@ async function encodeWithMediaRecorder(canvas, renderFrames, soundtrackBytes, fo
     const blob = new Blob(chunks, {type: recorder.mimeType || mimeType});
     if (!blob.size) throw new ExportError(format === 'webm' ? 'exportWebmCodec' : 'exportCodec');
     globalThis.__lastExportEncoder = 'MediaRecorder';
+    globalThis.__mediaRecorderStatus = 'recorded';
     return blob;
   } finally {
     if (recorder && recorder.state !== 'inactive') {
@@ -400,8 +416,8 @@ export async function exportVideo(settings, {format, signal, onProgress, onFallb
     canvas.width = width;
     canvas.height = height;
     const captureFrame = createFrameCapture(iframe.contentDocument.getElementById('stage'), stylesheet, canvas);
-    const renderFrames = async (writeFrame) => {
-      for (let frame = 0; frame < frameCount; frame++) {
+    const renderFrames = async (writeFrame, limit = frameCount, reportProgress = true) => {
+      for (let frame = 0; frame < Math.min(frameCount, limit); frame++) {
         signal.throwIfAborted();
         try {
           renderer.renderFrame(frame);
@@ -411,7 +427,7 @@ export async function exportVideo(settings, {format, signal, onProgress, onFallb
           throw new ExportError('exportFrameFailed', frame + 1);
         }
         await writeFrame(frame);
-        onProgress(frame + 1);
+        if (reportProgress) onProgress(frame + 1);
         if (frame % 4 === 0) await new Promise(resolve => setTimeout(resolve, 0));
       }
     };
