@@ -86,7 +86,10 @@ function createFrameCapture(stage, stylesheet, canvas) {
     const textRect = wordmark.getBoundingClientRect();
     const stageScaleX = stageRect.width / viewWidth;
     const stageScaleY = stageRect.height / viewHeight;
-    const textScaleY = textRect.height / Math.max(1, wordmark.offsetHeight);
+    // DOMRect includes the iframe's 2× export layout scale. Remove that
+    // scale before applying the wordmark's own CSS transform to the canvas.
+    const textScaleX = textRect.width / Math.max(1, wordmark.offsetWidth * stageScaleX);
+    const textScaleY = textRect.height / Math.max(1, wordmark.offsetHeight * stageScaleY);
     const x = (textRect.left - stageRect.left) / stageScaleX;
     const top = (textRect.top - stageRect.top) / stageScaleY;
 
@@ -125,7 +128,9 @@ function createFrameCapture(stage, stylesheet, canvas) {
 
     const metrics = drawing.measureText('Hg');
     const ascent = metrics.fontBoundingBoxAscent || metrics.actualBoundingBoxAscent || parseFloat(style.fontSize) * 0.8;
-    drawing.fillText(text, x, top + ascent * textScaleY);
+    drawing.translate(x, top + ascent * textScaleY);
+    drawing.scale(textScaleX, textScaleY);
+    drawing.fillText(text, 0, 0);
     drawing.restore();
   }
 
