@@ -344,6 +344,7 @@ async function encodeWithMediaRecorder(canvas, renderFrames, soundtrackBytes, fo
 
     const blob = new Blob(chunks, {type: recorder.mimeType || mimeType});
     if (!blob.size) throw new ExportError(format === 'webm' ? 'exportWebmCodec' : 'exportCodec');
+    globalThis.__lastExportEncoder = 'MediaRecorder';
     return blob;
   } finally {
     if (recorder && recorder.state !== 'inactive') {
@@ -415,10 +416,14 @@ export async function exportVideo(settings, {format, signal, onProgress, onFallb
       onRetry?.();
     }
 
-    if (webm) return await encodeWebm(canvas, renderFrames, soundtrack, signal, onRetry);
+    if (webm) {
+      globalThis.__lastExportEncoder = 'WebCodecs';
+      return await encodeWebm(canvas, renderFrames, soundtrack, signal, onRetry);
+    }
 
     try {
       if (globalThis.VideoEncoder && await canEncodeVideo('avc', {width, height, frameRate: fps, bitrate})) {
+        globalThis.__lastExportEncoder = 'WebCodecs';
         const video = new CanvasSource(canvas, {codec: 'avc', bitrate, keyFrameInterval: 1});
         return await writeVideoFile(new Mp4OutputFormat({fastStart: 'in-memory'}), video, soundtrack, 'aac', () => renderFrames(
           frame => video.add(frame / fps, 1 / fps, {keyFrame: frame % fps === 0}),
@@ -432,6 +437,7 @@ export async function exportVideo(settings, {format, signal, onProgress, onFallb
     signal.throwIfAborted();
     onFallback?.();
     try {
+      globalThis.__lastExportEncoder = 'Software H.264';
       return await encodeInSoftware(canvas, renderFrames, soundtrack, signal);
     } catch (error) {
       signal.throwIfAborted();
