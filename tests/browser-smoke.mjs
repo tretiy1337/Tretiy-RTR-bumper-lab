@@ -19,7 +19,7 @@ try {
   const title = 'EXPORT_TEXT_CHECK_1337_LONG_TITLE';
   await page.locator('#title').fill(title);
   await page.waitForFunction(expected => document.querySelector('#wordmark')?.textContent === expected,title);
-  const box = await page.evaluate(() => {
+  const titleBox = await page.evaluate(() => {
     const stage = document.querySelector('#stage').getBoundingClientRect();
     const word = document.querySelector('#wordmark').getBoundingClientRect();
     const sx = stage.width / 960;
@@ -39,7 +39,7 @@ try {
     return link && !link.hidden && link.href.startsWith('blob:');
   },null,{timeout:240000});
 
-  const videoInfo = await page.evaluate(async () => {
+  const videoInfo = await page.evaluate(async box => {
     const link = document.querySelector('#downloadVideo');
     const blob = await fetch(link.href).then(response => response.blob());
     const video = document.createElement('video');
@@ -60,15 +60,21 @@ try {
     canvas.height = video.videoHeight;
     const context = canvas.getContext('2d',{willReadFrequently:true});
     context.drawImage(video,0,0);
+    const pixels = context.getImageData(0,0,canvas.width,canvas.height).data;
+    const x0 = Math.max(0,Math.floor(box.x));
+    const y0 = Math.max(0,Math.floor(box.y));
+    const x1 = Math.min(canvas.width,Math.ceil(box.x+box.width));
+    const y1 = Math.min(canvas.height,Math.ceil(box.y+box.height));
+    let brightPixels = 0;
+    for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++) {
+      const offset=(y*canvas.width+x)*4;
+      if(pixels[offset]>210 && pixels[offset+1]>210 && pixels[offset+2]>210 && pixels[offset+3]>200) brightPixels++;
+    }
     return {
-      size:blob.size,
-      type:blob.type,
-      duration:video.duration,
-      width:video.videoWidth,
-      height:video.videoHeight,
-      pixels:context.getImageData(0,0,canvas.width,canvas.height).data,
+      size:blob.size,type:blob.type,duration:video.duration,
+      width:video.videoWidth,height:video.videoHeight,brightPixels,
     };
-  });
+  },titleBox);
 
   if (videoInfo.size < 50000) throw new Error(`MP4 unexpectedly small: ${videoInfo.size} bytes`);
   if (!videoInfo.type.includes('mp4')) throw new Error(`Unexpected export MIME type: ${videoInfo.type}`);
@@ -78,19 +84,8 @@ try {
   if (videoInfo.duration < 4.8 || videoInfo.duration > 5.3) {
     throw new Error(`Unexpected video duration: ${videoInfo.duration}`);
   }
-
-  const {pixels,width,height} = videoInfo;
-  const x0 = Math.max(0,Math.floor(box.x));
-  const y0 = Math.max(0,Math.floor(box.y));
-  const x1 = Math.min(width,Math.ceil(box.x+box.width));
-  const y1 = Math.min(height,Math.ceil(box.y+box.height));
-  let brightPixels = 0;
-  for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++) {
-    const offset=(y*width+x)*4;
-    if(pixels[offset]>210 && pixels[offset+1]>210 && pixels[offset+2]>210 && pixels[offset+3]>200) brightPixels++;
-  }
-  if (brightPixels < 12) {
-    throw new Error(`Custom title was not detected in the exported video (bright pixels: ${brightPixels})`);
+  if (videoInfo.brightPixels < 12) {
+    throw new Error(`Custom title was not detected in the exported video (bright pixels: ${videoInfo.brightPixels})`);
   }
 
   const [download] = await Promise.all([
@@ -100,14 +95,11 @@ try {
   const downloadedPath = await download.path();
   const stat = await fs.stat(downloadedPath);
   if (stat.size < 50000) throw new Error('Downloaded MP4 is empty or incomplete');
-
   if (pageErrors.length) throw new Error(`Browser errors: ${pageErrors.join(' | ')}`);
+
   console.log(JSON.stringify({
-    result:'PASS',
-    page:'loaded',
-    font:'loaded',
-    customTitleInVideo:true,
-    video:{type:videoInfo.type,size:videoInfo.size,duration:videoInfo.duration,dimensions:`${videoInfo.width}x${videoInfo.height}`,brightTitlePixels:brightPixels},
+    result:'PASS',page:'loaded',font:'loaded',customTitleInVideo:true,
+    video:{type:videoInfo.type,size:videoInfo.size,duration:videoInfo.duration,dimensions:`${videoInfo.width}x${videoInfo.height}`,brightTitlePixels:videoInfo.brightPixels},
     download:{filename:download.suggestedFilename(),size:stat.size},
   },null,2));
 } finally {
