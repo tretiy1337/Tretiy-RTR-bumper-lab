@@ -19,6 +19,7 @@ try {
   const title = 'EXPORT_TEXT_CHECK_1337_LONG_TITLE';
   await page.locator('#title').fill(title);
   await page.waitForFunction(expected => document.querySelector('#wordmark')?.textContent === expected,title);
+  await page.evaluate(() => window.rtrTemplate.renderFrame(120));
   const titleBox = await page.evaluate(() => {
     const stage = document.querySelector('#stage').getBoundingClientRect();
     const word = document.querySelector('#wordmark').getBoundingClientRect();
