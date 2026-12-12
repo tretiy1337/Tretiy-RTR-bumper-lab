@@ -27,11 +27,12 @@ async function fetchAsset(path, signal) {
   return response;
 }
 
-async function captureStyle(signal) {
-  const [stylesheet, font] = await Promise.all([
-    fetchAsset('style.css', signal).then(response => response.text()),
-    fetchAsset('Russia-Bold.ttf', signal).then(response => response.blob()),
-  ]);
+async function captureStyle(sourceDocument, signal) {
+  // The GitHub Pages build embeds CSS in index.html, so there is no style.css
+  // to fetch. Read the actual stylesheet from the loaded export iframe.
+  const stylesheet = sourceDocument.querySelector('style')?.textContent;
+  if (!stylesheet) throw new ExportError('exportAssets');
+  const font = await fetchAsset('Russia-Bold.ttf', signal).then(response => response.blob());
   const fontUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
@@ -216,11 +217,12 @@ export async function exportVideo(settings, {format, signal, onProgress, onFallb
   const webm = format === 'webm';
 
   try {
-    const [renderer, stylesheet, audio] = await Promise.all([
+    const [renderer, audio] = await Promise.all([
       prepareRenderer(iframe, settings, signal),
-      captureStyle(signal),
       fetchAsset(webm ? 'soundtrack.opus' : 'soundtrack.m4a', signal).then(response => response.arrayBuffer()),
     ]);
+    // Wait until the iframe is loaded before reading its embedded stylesheet.
+    const stylesheet = await captureStyle(iframe.contentDocument, signal);
     signal.throwIfAborted();
     audioInput = new Input({formats: [webm ? OGG : MP4], source: new BufferSource(audio)});
     const soundtrack = await audioInput.getPrimaryAudioTrack();
