@@ -75,7 +75,9 @@ try {
     let brightPixels = 0;
     for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++) {
       const offset=(y*canvas.width+x)*4;
-      if(pixels[offset]>210 && pixels[offset+1]>210 && pixels[offset+2]>210 && pixels[offset+3]>200) brightPixels++;
+      // The title color is the editor's light text color. A strict RGB
+      // threshold excludes the blue plaque and its pale lighting streaks.
+      if(pixels[offset]>215 && pixels[offset+1]>225 && pixels[offset+2]>235 && pixels[offset+3]>200) brightPixels++;
     }
     return {
       size:blob.size,type:blob.type,duration:video.duration,
@@ -91,7 +93,7 @@ try {
   if (videoInfo.duration < 4.8 || videoInfo.duration > 5.3) {
     throw new Error(`Unexpected video duration: ${videoInfo.duration}`);
   }
-  if (videoInfo.brightPixels < 12) {
+  if (videoInfo.brightPixels < 40) {
     throw new Error(`Custom title was not detected in the exported video (bright pixels: ${videoInfo.brightPixels})`);
   }
 
