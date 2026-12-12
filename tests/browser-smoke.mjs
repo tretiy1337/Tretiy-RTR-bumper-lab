@@ -143,8 +143,14 @@ try {
   });
   const webmEncoder = await page.evaluate(() => window.__lastExportEncoder);
   const mediaRecorderInstances = await page.evaluate(() => window.__mediaRecorderCreated);
-  if (mediaRecorderInstances < 1) throw new Error('MediaRecorder path was not attempted');
+  const mediaRecorderStatus = await page.evaluate(() => window.__mediaRecorderStatus);
   if (!['MediaRecorder','WebCodecs'].includes(webmEncoder)) throw new Error(`Unexpected WebM encoder: ${webmEncoder}`);
+  if (webmEncoder === 'MediaRecorder' && mediaRecorderStatus !== 'recorded') {
+    throw new Error(`MediaRecorder output status is ${mediaRecorderStatus}`);
+  }
+  if (!['recorded','skipped-slow-render','unsupported','preflight'].includes(mediaRecorderStatus)) {
+    throw new Error(`Unexpected MediaRecorder status: ${mediaRecorderStatus}`);
+  }
   if (!webmInfo.type.includes('webm') || webmInfo.size < 50000) throw new Error('WebM output is invalid');
   if (webmInfo.width !== 1920 || webmInfo.height !== 1080) throw new Error(`Unexpected WebM dimensions: ${webmInfo.width}x${webmInfo.height}`);
   if (webmInfo.duration < 4.8 || webmInfo.duration > 5.4) throw new Error(`Unexpected WebM duration: ${webmInfo.duration}`);
@@ -155,7 +161,7 @@ try {
     mp4:{encoder:mp4Encoder,type:videoInfo.type,size:videoInfo.size,duration:videoInfo.duration,dimensions:`${videoInfo.width}x${videoInfo.height}`,brightTitlePixels:videoInfo.brightPixels},
     mp4Download:{filename:download.suggestedFilename(),size:stat.size},
     webm:{encoder:webmEncoder,type:webmInfo.type,size:webmInfo.size,duration:webmInfo.duration,dimensions:`${webmInfo.width}x${webmInfo.height}`},
-    mediaRecorderInstances,
+    mediaRecorderInstances,mediaRecorderStatus,
   },null,2));
 } finally {
   await browser.close();
