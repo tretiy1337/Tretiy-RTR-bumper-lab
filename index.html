@@ -1824,7 +1824,7 @@ const interfaceStrings = {
     downloadVideo: 'Скачать',
     progress: 'Ход экспорта видео',
     cancel: 'Отменить',
-    downloadAgain: 'Скачать ещё раз',
+    downloadAgain: 'Скачать видео',
     uploadLimit: 'Выберите SVG размером до 400 КБ.',
     invalidSvg: 'Файл должен содержать корректный SVG.',
     svgSize: 'У SVG должен быть viewBox или размеры в пикселях.',
@@ -1846,7 +1846,7 @@ const interfaceStrings = {
     exportSoftware: 'Рендер заставки программным кодировщиком…',
     exportAssembly: format => `Сборка ${format}…`,
     exportFile: 'tretiy1337-bumper',
-    exportReady: format => `Файл ${format} готов.`,
+    exportReady: format => `Файл ${format} готов. Нажми «Скачать видео» ниже.`,
     exportCanceled: 'Экспорт отменён.',
     exportFailed: 'Не удалось создать видео. Попробуйте ещё раз.',
     exportAssets: 'Не удалось загрузить ресурсы для экспорта.',
@@ -1903,7 +1903,7 @@ const interfaceStrings = {
     downloadVideo: 'Download',
     progress: 'Video export progress',
     cancel: 'Cancel',
-    downloadAgain: 'Download again',
+    downloadAgain: 'Download video',
     uploadLimit: 'Choose an SVG file up to 400 KB.',
     invalidSvg: 'The file must contain a valid SVG.',
     svgSize: 'The SVG needs a viewBox or pixel dimensions.',
@@ -1925,7 +1925,7 @@ const interfaceStrings = {
     exportSoftware: 'Rendering with the software encoder…',
     exportAssembly: format => `Building the ${format} file…`,
     exportFile: 'tretiy1337-bumper',
-    exportReady: format => `${format} is ready.`,
+    exportReady: format => `${format} is ready. Tap “Download video” below to save it.`,
     exportCanceled: 'Export canceled.',
     exportFailed: 'Could not create the video. Please try again.',
     exportAssets: 'Could not load the export assets.',
@@ -2542,7 +2542,6 @@ exportButton.addEventListener('click', async () => {
     downloadedFormat = format;
     download.download = `${uiText('exportFile')}.${downloadedFormat}`;
     download.hidden = false;
-    download.click();
     uiStatus('exportStatus', 'exportReady', formatLabel);
   } catch (error) {
     if (controller.signal.aborted) uiStatus('exportStatus', 'exportCanceled');
