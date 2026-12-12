@@ -295,9 +295,11 @@ function mediaRecorderType(format) {
 }
 
 async function encodeWithMediaRecorder(canvas, renderFrames, soundtrackBytes, format, signal) {
+  globalThis.__mediaRecorderStatus = 'unsupported';
   const mimeType = mediaRecorderType(format);
   const AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext;
   if (!mimeType || !AudioContextClass || !canvas.captureStream) return null;
+  globalThis.__mediaRecorderStatus = 'preflight';
 
   // Probe a few frames before opening a real-time recording. DOM-to-canvas
   // rasterization can be slower than the target frame interval on mobile;
