@@ -273,11 +273,15 @@ async function encodeWebm(canvas, renderFrames, soundtrack, signal, onRetry) {
 
 function waitForFrame(signal) {
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(resolve, 1000 / fps);
-    signal.addEventListener('abort', () => {
+    const onAbort = () => {
       clearTimeout(timeout);
       reject(signal.reason);
-    }, {once: true});
+    };
+    const timeout = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, 1000 / fps);
+    signal.addEventListener('abort', onAbort, {once: true});
   });
 }
 
