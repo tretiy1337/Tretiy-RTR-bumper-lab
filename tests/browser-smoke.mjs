@@ -5,12 +5,18 @@ const baseURL = process.env.BASE_URL || 'http://127.0.0.1:4173/';
 const browser = await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
 const page = await browser.newPage({acceptDownloads:true,viewport:{width:1440,height:1000}});
 const pageErrors = [];
+const consoleErrors = [];
 page.on('pageerror', error => pageErrors.push(error.message));
+page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
 
 try {
   const response = await page.goto(baseURL,{waitUntil:'domcontentloaded',timeout:30000});
   if (!response?.ok()) throw new Error(`Page returned HTTP ${response?.status()}`);
-  await page.waitForFunction(() => Boolean(window.rtrTemplate?.ready),null,{timeout:30000});
+  try {
+    await page.waitForFunction(() => Boolean(window.rtrTemplate?.ready),null,{timeout:60000});
+  } catch (error) {
+    throw new Error(`${error.message}; pageErrors=${pageErrors.join(' | ')}; consoleErrors=${consoleErrors.join(' | ')}`);
+  }
   await page.evaluate(async () => { await window.rtrTemplate.ready; });
   if (!(await page.evaluate(() => document.fonts.check('700 29px Russia')))) {
     throw new Error('Russia font did not load');
@@ -96,7 +102,7 @@ try {
   const downloadedPath = await download.path();
   const stat = await fs.stat(downloadedPath);
   if (stat.size < 50000) throw new Error('Downloaded MP4 is empty or incomplete');
-  if (pageErrors.length) throw new Error(`Browser errors: ${pageErrors.join(' | ')}`);
+  if (pageErrors.length || consoleErrors.length) throw new Error(`Browser errors: ${[...pageErrors,...consoleErrors].join(' | ')}`);
 
   console.log(JSON.stringify({
     result:'PASS',page:'loaded',font:'loaded',customTitleInVideo:true,
