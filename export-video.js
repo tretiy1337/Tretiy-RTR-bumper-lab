@@ -39,7 +39,14 @@ async function captureStyle(sourceDocument, signal) {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(font);
   });
-  return stylesheet.replace('Russia-Bold.ttf', fontUrl);
+
+  // SVG foreignObject text is inconsistently rasterized by browsers. Load the
+  // same font into the exporting document so the wordmark can be painted
+  // directly onto the video canvas instead of depending on foreignObject text.
+  const fontFace = new FontFace('Russia', `url("${fontUrl}")`, {weight: '700', style: 'normal'});
+  await fontFace.load();
+  document.fonts.add(fontFace);
+  return {stylesheet: stylesheet.replace('Russia-Bold.ttf', fontUrl), fontFace};
 }
 
 async function prepareRenderer(iframe, settings, signal) {
@@ -59,10 +66,68 @@ async function prepareRenderer(iframe, settings, signal) {
 
 function createFrameCapture(stage, stylesheet, canvas) {
   const drawing = canvas.getContext('2d', {alpha: false});
+  const sourceDocument = stage.ownerDocument;
+  const sourceWindow = sourceDocument.defaultView;
   const surfaces = [...stage.querySelectorAll('canvas')];
+  const wordmark = sourceDocument.getElementById('wordmark');
+  const plaqueCrop = sourceDocument.getElementById('plaqueCrop');
+  const plaque = wordmark?.parentElement;
   const serializer = new XMLSerializer();
   const viewWidth = width / 2;
   const viewHeight = height / 2;
+
+  function paintWordmark() {
+    if (!wordmark || !plaqueCrop || plaqueCrop.hidden) return;
+    const style = sourceWindow.getComputedStyle(wordmark);
+    const text = wordmark.textContent || '';
+    if (!text || style.visibility === 'hidden' || style.display === 'none') return;
+
+    const stageRect = stage.getBoundingClientRect();
+    const textRect = wordmark.getBoundingClientRect();
+    const stageScaleX = stageRect.width / viewWidth;
+    const stageScaleY = stageRect.height / viewHeight;
+    const textScaleY = textRect.height / Math.max(1, wordmark.offsetHeight);
+    const x = (textRect.left - stageRect.left) / stageScaleX;
+    const top = (textRect.top - stageRect.top) / stageScaleY;
+
+    const cropRect = plaqueCrop.getBoundingClientRect();
+    const plaqueRect = plaque?.getBoundingClientRect();
+    const clipLeft = Math.max(
+      (cropRect.left - stageRect.left) / stageScaleX,
+      plaqueRect ? (plaqueRect.left - stageRect.left) / stageScaleX : 0,
+    );
+    const clipTop = Math.max(
+      (cropRect.top - stageRect.top) / stageScaleY,
+      plaqueRect ? (plaqueRect.top - stageRect.top) / stageScaleY : 0,
+    );
+    const clipRight = Math.min(
+      (cropRect.right - stageRect.left) / stageScaleX,
+      plaqueRect ? (plaqueRect.right - stageRect.left) / stageScaleX : viewWidth,
+    );
+    const clipBottom = Math.min(
+      (cropRect.bottom - stageRect.top) / stageScaleY,
+      plaqueRect ? (plaqueRect.bottom - stageRect.top) / stageScaleY : viewHeight,
+    );
+
+    drawing.save();
+    drawing.setTransform(2, 0, 0, 2, 0, 0);
+    drawing.beginPath();
+    drawing.rect(clipLeft, clipTop, Math.max(0, clipRight - clipLeft), Math.max(0, clipBottom - clipTop));
+    drawing.clip();
+
+    drawing.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    drawing.textBaseline = 'alphabetic';
+    drawing.fillStyle = style.color;
+    drawing.shadowColor = 'rgba(200, 241, 255, 0.35)';
+    drawing.shadowBlur = 1.3;
+    drawing.shadowOffsetY = 0.6;
+    if ('letterSpacing' in drawing) drawing.letterSpacing = style.letterSpacing;
+
+    const metrics = drawing.measureText('Hg');
+    const ascent = metrics.fontBoundingBoxAscent || metrics.actualBoundingBoxAscent || parseFloat(style.fontSize) * 0.8;
+    drawing.fillText(text, x, top + ascent * textScaleY);
+    drawing.restore();
+  }
 
   return async () => {
     // Snapshot the same DOM/SVG layers as the preview, including its canvases.
@@ -79,11 +144,15 @@ function createFrameCapture(stage, stylesheet, canvas) {
       bitmap.src = surfaces[index].toDataURL('image/png');
       element.replaceWith(bitmap);
     });
+    // Render the editable wordmark separately on the export canvas. Some
+    // browser SVG foreignObject implementations omit HTML text even when the
+    // surrounding scene is captured correctly.
+    snapshot.querySelector('#wordmark')?.style.setProperty('visibility', 'hidden', 'important');
     const style = document.createElement('style');
     style.textContent = stylesheet;
     snapshot.prepend(style);
     // The XHTML namespace is explicit so Safari/Chromium both render HTML
-    // text (including the user-edited wordmark) inside SVG foreignObject.
+    // layers inside SVG foreignObject.
     snapshot.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
     const drawingMarkup = serializer.serializeToString(snapshot);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${viewWidth} ${viewHeight}" preserveAspectRatio="none"><foreignObject x="0" y="0" width="${viewWidth}" height="${viewHeight}">${drawingMarkup}</foreignObject></svg>`;
@@ -93,6 +162,7 @@ function createFrameCapture(stage, stylesheet, canvas) {
     await image.decode();
     drawing.clearRect(0, 0, width, height);
     drawing.drawImage(image, 0, 0, width, height);
+    paintWordmark();
   };
 }
 
@@ -214,6 +284,7 @@ export async function exportVideo(settings, {format, signal, onProgress, onFallb
   iframe.setAttribute('aria-hidden', 'true');
   iframe.tabIndex = -1;
   let audioInput;
+  let exportFont;
   const webm = format === 'webm';
 
   try {
@@ -222,7 +293,9 @@ export async function exportVideo(settings, {format, signal, onProgress, onFallb
       fetchAsset(webm ? 'soundtrack.opus' : 'soundtrack.m4a', signal).then(response => response.arrayBuffer()),
     ]);
     // Wait until the iframe is loaded before reading its embedded stylesheet.
-    const stylesheet = await captureStyle(iframe.contentDocument, signal);
+    const capturedStyle = await captureStyle(iframe.contentDocument, signal);
+    const stylesheet = capturedStyle.stylesheet;
+    exportFont = capturedStyle.fontFace;
     signal.throwIfAborted();
     audioInput = new Input({formats: [webm ? OGG : MP4], source: new BufferSource(audio)});
     const soundtrack = await audioInput.getPrimaryAudioTrack();
@@ -274,6 +347,7 @@ export async function exportVideo(settings, {format, signal, onProgress, onFallb
     }
   } finally {
     audioInput?.dispose();
+    if (exportFont) document.fonts.delete(exportFont);
     iframe.remove();
   }
 }
